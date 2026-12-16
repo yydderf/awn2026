@@ -16,10 +16,13 @@ Campaigns
 Usage
   python3 run_campaign.py smoke
   python3 run_campaign.py main --jobs 2
+  python3 run_campaign.py main --policy "TN only"   # ComFASE baseline only
+                                                   # -> results/main_tn-only.csv
 """
 import argparse
 import itertools
 import os
+import re
 import subprocess
 import sys
 from multiprocessing import Pool
@@ -135,14 +138,23 @@ def main():
     ap.add_argument('campaign', choices=['smoke', 'main', 'latency', 'detect'])
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--keep', action='store_true', help='keep raw OMNeT++ files')
+    ap.add_argument('--policy', action='append', choices=list(POLICIES), metavar='NAME',
+                    help='run only this policy (repeatable), e.g. "TN only" for the '
+                         'ComFASE baseline; writes results/<campaign>_<policy>.csv. '
+                         f'Choices: {", ".join(POLICIES)}')
     args = ap.parse_args()
 
     import pandas as pd
     from tqdm import tqdm
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(os.path.join(EXP_DIR, 'results'), exist_ok=True)
+    # run ids are numbered over the whole campaign, so a filtered run keeps the
+    # same ids (and seeds) as the matching rows of the full campaign CSV
     jobs = [(f'{args.campaign}_{i:05d}', p, args.keep)
-            for i, p in enumerate(campaign_jobs(args.campaign))]
+            for i, p in enumerate(campaign_jobs(args.campaign))
+            if not args.policy or p['policy'] in args.policy]
+    if not jobs:
+        raise SystemExit(f'no runs of {args.policy} in campaign {args.campaign}')
     print(f'{args.campaign}: {len(jobs)} runs on {args.jobs} workers', flush=True)
     rows, failed = [], 0
     with Pool(args.jobs) as pool, \
@@ -153,7 +165,11 @@ def main():
             bar.set_postfix(failed=failed, refresh=False)
             bar.update()
     df = pd.DataFrame(rows).sort_values('run_id')
-    out = os.path.join(OUT_DIR, f'{args.campaign}.csv')
+    name = args.campaign
+    if args.policy:      # never overwrite the full campaign CSV with a subset
+        name += '_' + '_'.join(sorted(re.sub(r'[^a-z0-9]+', '-', p.lower()).strip('-')
+                                      for p in args.policy))
+    out = os.path.join(OUT_DIR, f'{name}.csv')
     df.to_csv(out, index=False)
     bad = df[(df.rc != 0) | df.get('error', pd.Series(dtype=str)).notna()] \
         if 'error' in df else df[df.rc != 0]

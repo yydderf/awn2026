@@ -42,6 +42,16 @@ python3 analysis/make_figures.py           # -> figures/*.png, *.pdf, summary_*.
 `--jobs` defaults to the number of CPU cores. Add `--keep` to keep the raw
 OMNeT++ `.vec`/`.sca` files of every run.
 
+Baseline only (ComFASE barrage/deceptive jamming, no failover; 255 runs, ~40 s on 16 cores):
+
+```bash
+python3 run_campaign.py main --policy "TN only"   # -> results/main_tn-only.csv
+```
+
+This applies ComFASE's attack models to the braking scenario above. It is not
+ComFASE's own campaign (`configure_campaign.xml`: sinusoidal scenario, other
+attack times and noise sweep), so its numbers are not those of the ComFASE paper.
+
 Figures only, if you already have the campaign CSVs in `results/` (they are not
 in git; no simulator needed):
 
