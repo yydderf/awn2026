@@ -6,3 +6,4 @@ numpy
 pandas
 matplotlib
 tqdm
+imageio-ffmpeg   # MP4 output of animate.py
