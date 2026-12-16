@@ -15,6 +15,7 @@
 # requirements.txt or the scripts does not rebuild OMNeT++/Veins/Plexe):
 #   system      apt packages
 #   stack       OMNeT++, ComFASE injector, Veins          (slow, no project files)
+#   reference   unmodified ComFASE Plexe (plexe_ref)      (optional, not in the default run)
 #   plexe       Plexe + this project's NTN extension      (plexe_ntn/, patches/)
 #   python      pip install -r requirements.txt
 #   experiment  experiment directory, LEO trace, scripts/env.sh  (sim/, leo/)
@@ -29,7 +30,7 @@ JOBS="${JOBS:-$(nproc)}"
 
 STAGES="${*:-system stack plexe python experiment}"
 for st in $STAGES; do
-    case "$st" in system|stack|plexe|python|experiment) ;;
+    case "$st" in system|stack|reference|plexe|python|experiment) ;;
         *) echo "unknown stage: $st" >&2; exit 2 ;; esac
 done
 want() { [[ " $STAGES " == *" $1 "* ]]; }
@@ -81,10 +82,8 @@ make -C veins MODE=release -j"$JOBS"
 cd "$SIM_ROOT"
 fi
 
-# ---------------------------------------------------------------- plexe ------
-# Plexe: Python-3 configure + NTN extension
-if want plexe; then
-cd "$SIM_ROOT/ComFASE/plexe"
+# Plexe's configure script is Python 2: port it to Python 3 (run inside a Plexe dir)
+port_plexe_configure() {
 python3 - <<'EOF'
 import re
 s = open('configure').read()
@@ -93,6 +92,36 @@ s = re.sub(r"print '([^'\n]*)'( % \w+)?", lambda m: "print('%s'%s)" % (m.group(1
 s = s.replace("check_output(['env', fname]).strip()", "check_output(['env', fname]).strip().decode()")
 open('configure', 'w').write(s)
 EOF
+}
+
+# ---------------------------------------------------------------- reference --
+# An unmodified copy of ComFASE's Plexe (plexe_ref, next to plexe), built
+# without this project's NTN patch, to run ComFASE's own platooning_comfase
+# example as a reference (compare_comfase.py). Only the build fixes above
+# (relative includes, Python-3 configure) are applied.
+if want reference; then
+cd "$SIM_ROOT/ComFASE"
+if [ ! -d plexe_ref ]; then
+    git archive "$COMFASE_COMMIT" plexe | tar -x --transform 's#^plexe#plexe_ref#'
+fi
+grep -rl "/opt/sim/Dev-3/comfase/src/" plexe_ref | xargs -r sed -i 's#/opt/sim/Dev-3/comfase/src/##'
+cd plexe_ref
+port_plexe_configure
+./configure --with-veins=../veins
+grep -q 'comfase/src' src/makefrag || echo 'CFLAGS += -I../../comfase/src' >> src/makefrag
+make MODE=release -j"$JOBS"
+# the example includes comfase/injectorVeins/injectorV.ini, which the repo keeps elsewhere
+REF=examples/platooning_comfase
+mkdir -p "$REF/comfase/injectorVeins" "$REF/results"
+cp ../comfase/src/comfase/injectorVeins/injectorV.ini "$REF/comfase/injectorVeins/"
+cd "$SIM_ROOT"
+fi
+
+# ---------------------------------------------------------------- plexe ------
+# Plexe: Python-3 configure + NTN extension
+if want plexe; then
+cd "$SIM_ROOT/ComFASE/plexe"
+port_plexe_configure
 cp -r "$HERE/plexe_ntn/ntn" src/plexe/
 if ! grep -q NtnLinkManager src/plexe/protocols/BaseProtocol.h; then
     ( cd .. && patch -p1 < "$HERE/patches/plexe_baseprotocol_ntn.patch" )

@@ -28,12 +28,14 @@ WORKDIR /work/src
 
 # One layer per setup.sh stage, slowest-changing first. Editing a file only
 # rebuilds from the layer that copies it:
-#   plexe_ntn/, patches/   -> Plexe rebuild (~minutes), OMNeT++/Veins kept
+#   plexe_ntn/, patches/   -> Plexe rebuild (~minutes), OMNeT++/Veins/plexe_ref kept
 #   requirements.txt       -> pip install only
 #   sim/, leo/             -> experiment directory only
 #   run_campaign.py, analysis/, README.md -> nothing but a file copy
 COPY setup.sh ./
 RUN ./setup.sh stack
+# unmodified ComFASE Plexe, for compare_comfase.py
+RUN ./setup.sh reference
 
 COPY plexe_ntn ./plexe_ntn
 COPY patches ./patches
@@ -47,7 +49,7 @@ COPY leo/gen_leo_trace.py ./leo/
 RUN ./setup.sh experiment \
  && chmod -R a+rwX "$SIM_ROOT/ComFASE/plexe/examples/ntn_failover"
 
-COPY run_campaign.py README.md ./
+COPY run_campaign.py compare_comfase.py README.md ./
 COPY analysis ./analysis
 # results/ and figures/ are not in git: mount them from the host at run time.
 RUN mkdir -p results figures && chmod a+rwx results figures

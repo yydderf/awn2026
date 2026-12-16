@@ -52,6 +52,18 @@ This applies ComFASE's attack models to the braking scenario above. It is not
 ComFASE's own campaign (`configure_campaign.xml`: sinusoidal scenario, other
 attack times and noise sweep), so its numbers are not those of the ComFASE paper.
 
+Check the reproduction against unmodified ComFASE (85 pairs, ~30 s on 16 cores):
+
+```bash
+python3 compare_comfase.py   # -> results/comfase_comparison.csv
+```
+
+It runs every baseline configuration (seed 0, plus the no-attack run) both on
+ComFASE's own `platooning_comfase` example with an unpatched Plexe
+(`setup.sh reference`, included in the Docker image) and on this project's
+setup, then compares SUMO's trajectories of all cars at every 10 ms step and
+the outcome classes.
+
 Figures only, if you already have the campaign CSVs in `results/` (they are not
 in git; no simulator needed):
 
