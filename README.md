@@ -64,6 +64,16 @@ ComFASE's own `platooning_comfase` example with an unpatched Plexe
 setup, then compares SUMO's trajectories of all cars at every 10 ms step and
 the outcome classes.
 
+Real Starlink orbits instead of the synthetic constellation: `setup.sh` (stage
+`tle`) builds `leo/leo_trace_real.csv` from the newest TLE snapshot in
+`leo/tle/` (downloaded from CelesTrak if there is none; `leo/fetch_tle.sh
+--refresh` gets a new one). Use it with any campaign:
+
+```bash
+python3 run_campaign.py main --policy "LEO regen." --leo-trace leo/leo_trace_real.csv
+#   -> results/main_leo-regen_trace-leo-trace-real.csv
+```
+
 Figures only, if you already have the campaign CSVs in `results/` (they are not
 in git; no simulator needed):
 

@@ -30,7 +30,7 @@ WORKDIR /work/src
 # rebuilds from the layer that copies it:
 #   plexe_ntn/, patches/   -> Plexe rebuild (~minutes), OMNeT++/Veins/plexe_ref kept
 #   requirements.txt       -> pip install only
-#   sim/, leo/             -> experiment directory only
+#   sim/, leo/             -> experiment directory (and TLE trace) only
 #   run_campaign.py, analysis/, README.md -> nothing but a file copy
 COPY setup.sh ./
 RUN ./setup.sh stack
@@ -48,6 +48,11 @@ COPY sim ./sim
 COPY leo/gen_leo_trace.py ./leo/
 RUN ./setup.sh experiment \
  && chmod -R a+rwX "$SIM_ROOT/ComFASE/plexe/examples/ntn_failover"
+
+# real Starlink orbits: uses the newest snapshot in leo/tle/ if the repo has
+# one, otherwise downloads one from CelesTrak (leo/fetch_tle.sh)
+COPY leo ./leo
+RUN ./setup.sh tle
 
 COPY run_campaign.py compare_comfase.py README.md ./
 COPY analysis ./analysis

@@ -25,7 +25,8 @@ Serving-satellite policy (Starlink-like, see Mohan et al., WWW'24):
 
 Usage:
   python3 gen_leo_trace.py --out leo_trace.csv
-  python3 gen_leo_trace.py --tle starlink.tle --out leo_trace_real.csv
+  python3 gen_leo_trace.py --tle starlink.tle --alt-range 450 600 --out leo_trace_real.csv
+  (leo/fetch_tle.sh downloads a Starlink TLE snapshot and runs this for you)
 """
 import argparse
 import math
@@ -76,14 +77,22 @@ def walker_delta(n_planes, sats_per_plane, inc_deg, alt_km, phase_f, epoch):
     return sats
 
 
-def load_tle(path):
-    """Read a 2- or 3-line TLE file and return Satrec objects."""
+def load_tle(path, alt_range=None):
+    """Read a 2- or 3-line TLE file and return Satrec objects.
+
+    alt_range=(min_km, max_km) keeps only satellites whose mean altitude is in
+    that band, e.g. to drop satellites still raising their orbit or deorbiting.
+    """
     lines = [l.rstrip() for l in open(path) if l.strip()]
     sats = []
     i = 0
     while i < len(lines) - 1:
         if lines[i].startswith('1 ') and lines[i + 1].startswith('2 '):
-            sats.append(Satrec.twoline2rv(lines[i], lines[i + 1]))
+            sat = Satrec.twoline2rv(lines[i], lines[i + 1])
+            n = sat.no_kozai / 60.0                          # rad/s
+            alt = (MU_EARTH / n ** 2) ** (1 / 3) - R_EARTH
+            if alt_range is None or alt_range[0] <= alt <= alt_range[1]:
+                sats.append(sat)
             i += 2
         else:
             i += 1          # skip name line
@@ -135,6 +144,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--tle', help='real TLE file (default: synthetic Starlink Shell 1)')
+    ap.add_argument('--alt-range', nargs=2, type=float, metavar=('MIN_KM', 'MAX_KM'),
+                    help='with --tle: keep only satellites with mean altitude in this band '
+                         '(e.g. 450 600 for operational Starlink satellites)')
     ap.add_argument('--lat', type=float, default=24.96,
                     help='ground latitude (default: Freeway 1, Taoyuan, Taiwan)')
     ap.add_argument('--lon', type=float, default=121.22)
@@ -156,8 +168,10 @@ def main():
 
     start = datetime.fromisoformat(args.start).replace(tzinfo=timezone.utc)
     if args.tle:
-        sats = load_tle(args.tle)
+        sats = load_tle(args.tle, args.alt_range)
         src = f'TLE file {args.tle}'
+        if args.alt_range:
+            src += f' ({args.alt_range[0]:g}-{args.alt_range[1]:g} km)'
     else:
         sats = walker_delta(args.planes, args.per_plane, args.inc, args.alt,
                             args.phase, start)

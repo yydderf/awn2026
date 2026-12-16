@@ -2,6 +2,7 @@ Dockerfile
 .dockerignore
 scripts/
 leo/leo_trace.csv
+leo/leo_trace_real.csv
 figures/
 **/__pycache__
 results/

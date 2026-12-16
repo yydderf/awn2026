@@ -19,6 +19,8 @@
 #   plexe       Plexe + this project's NTN extension      (plexe_ntn/, patches/)
 #   python      pip install -r requirements.txt
 #   experiment  experiment directory, LEO trace, scripts/env.sh  (sim/, leo/)
+#   tle         real Starlink TLEs from CelesTrak -> leo/leo_trace_real.csv
+#               (leo/fetch_tle.sh; a failed download only warns)
 # =============================================================================
 set -euo pipefail
 
@@ -28,9 +30,9 @@ COMFASE_COMMIT=d450671a37bf39e03f60cd8bba90966e17679caf
 OPP=omnetpp-5.6.2
 JOBS="${JOBS:-$(nproc)}"
 
-STAGES="${*:-system stack plexe python experiment}"
+STAGES="${*:-system stack plexe python experiment tle}"
 for st in $STAGES; do
-    case "$st" in system|stack|reference|plexe|python|experiment) ;;
+    case "$st" in system|stack|reference|plexe|python|experiment|tle) ;;
         *) echo "unknown stage: $st" >&2; exit 2 ;; esac
 done
 want() { [[ " $STAGES " == *" $1 "* ]]; }
@@ -160,4 +162,11 @@ export PATH=$SIM_ROOT/$OPP/bin:\$SUMO_HOME/bin:\$PATH
 export LD_LIBRARY_PATH=$SIM_ROOT/ComFASE/comfase/src:$SIM_ROOT/ComFASE/veins/src:$SIM_ROOT/ComFASE/plexe/src:\${LD_LIBRARY_PATH:-}
 EOF
 fi
+# ---------------------------------------------------------------- tle --------
+# Real Starlink orbits: TLE snapshot (kept in leo/tle/) -> leo/leo_trace_real.csv,
+# used with `run_campaign.py --leo-trace leo/leo_trace_real.csv`
+if want tle; then
+    "$HERE/leo/fetch_tle.sh"
+fi
+
 echo "Done ($STAGES). Next:  source $HERE/scripts/env.sh && python3 $HERE/run_campaign.py smoke"

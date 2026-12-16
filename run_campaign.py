@@ -18,6 +18,8 @@ Usage
   python3 run_campaign.py main --jobs 2
   python3 run_campaign.py main --policy "TN only"   # ComFASE baseline only
                                                    # -> results/main_tn-only.csv
+  python3 run_campaign.py main --policy "LEO regen." --leo-trace real.csv
+                                                   # -> results/main_leo-regen_trace-real.csv
 """
 import argparse
 import itertools
@@ -142,7 +144,15 @@ def main():
                     help='run only this policy (repeatable), e.g. "TN only" for the '
                          'ComFASE baseline; writes results/<campaign>_<policy>.csv. '
                          f'Choices: {", ".join(POLICIES)}')
+    ap.add_argument('--leo-trace', metavar='CSV',
+                    help='use this LEO trace (from leo/gen_leo_trace.py) instead of the '
+                         'one built into the experiment, e.g. one made from real TLEs; '
+                         'writes results/<campaign>[_<policy>]_trace-<name>.csv')
     args = ap.parse_args()
+    if args.leo_trace:
+        args.leo_trace = os.path.abspath(args.leo_trace)
+        if not os.path.isfile(args.leo_trace):
+            raise SystemExit(f'LEO trace not found: {args.leo_trace}')
 
     import pandas as pd
     from tqdm import tqdm
@@ -155,6 +165,9 @@ def main():
             if not args.policy or p['policy'] in args.policy]
     if not jobs:
         raise SystemExit(f'no runs of {args.policy} in campaign {args.campaign}')
+    if args.leo_trace:
+        for _, p, _ in jobs:
+            p['ntn'] = dict(p['ntn'], leoTraceFile=f'"{args.leo_trace}"')
     print(f'{args.campaign}: {len(jobs)} runs on {args.jobs} workers', flush=True)
     rows, failed = [], 0
     with Pool(args.jobs) as pool, \
@@ -169,6 +182,8 @@ def main():
     if args.policy:      # never overwrite the full campaign CSV with a subset
         name += '_' + '_'.join(sorted(re.sub(r'[^a-z0-9]+', '-', p.lower()).strip('-')
                                       for p in args.policy))
+    if args.leo_trace:
+        name += '_trace-' + re.sub(r'[^A-Za-z0-9]+', '-', os.path.splitext(os.path.basename(args.leo_trace))[0])
     out = os.path.join(OUT_DIR, f'{name}.csv')
     df.to_csv(out, index=False)
     bad = df[(df.rc != 0) | df.get('error', pd.Series(dtype=str)).notna()] \
