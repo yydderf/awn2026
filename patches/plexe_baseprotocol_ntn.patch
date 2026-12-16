@@ -1,0 +1,242 @@
+--- a/plexe/src/plexe/protocols/BaseProtocol.h
++++ b/plexe/src/plexe/protocols/BaseProtocol.h
+@@ -31,6 +31,7 @@
+ 
+ #include <memory>
+ #include <tuple>
++#include <map>
+ 
+ // maximum number of upper layer apps that can connect (see .ned file)
+ #define MAX_GATES_COUNT 10
+@@ -110,6 +111,32 @@
+     cMessage* sendBeacon;
+     cMessage* recordData;
+ 
++    // ---------------- NTN failover extension ----------------
++    // backup-link manager (nullptr if the network has none)
++    class NtnLinkManager* ntn = nullptr;
++    // last time a beacon from each sender arrived over the terrestrial link
++    std::map<int, SimTime> lastTnRxFrom;
++    SimTime initTime;
++    // last time the TN was considered impaired (for the hold timer)
++    SimTime lastSilent;
++    // another vehicle asked us to send over the backup path until this time
++    SimTime requestedUntil;
++    // true if a sender this vehicle's controller depends on (leader, front)
++    // has been silent on the TN for longer than detectThreshold
++    bool criticalSenderSilent();
++    // true while this vehicle sends its beacons over the backup path(s)
++    bool backupActive = false;
++    // acc_fallback: controller before degrading to ACC (-1: not degraded)
++    int savedController = -1;
++    double savedAccHeadway = 0;
++    // newest sequence number accepted from each sender (drops duplicates/old copies)
++    std::map<int, int> lastSeqFrom;
++    // statistics: per received beacon -> path (0 TN, 1 UAV, 2 LEO), sender, age
++    cOutVector rxPathOut, rxSenderOut, rxAgeOut, backupActiveOut;
++    long rxTn = 0, rxUav = 0, rxLeo = 0, rxDup = 0;
++    // re-evaluate the TN-silence detector and switch backup / ACC fallback
++    void updateFailoverState();
++
+     /**
+      * NB: this method must be overridden by inheriting classes, BUT THEY MUST invoke the super class
+      * method prior processing the message. For example, the start communication event is handled by the
+@@ -125,7 +152,8 @@
+     virtual void handleUpperMsg(cMessage* msg) override;
+ 
+     // handles and application layer message
+-    void handleUnicastMsg(BaseFrame1609_4* unicast);
++    // path: 0 = TN (802.11p), 1 = UAV relay, 2 = LEO (see NtnPath)
++    void handleUnicastMsg(BaseFrame1609_4* unicast, int path = 0);
+ 
+     // override handleMessage to manager upper layer gate array
+     virtual void handleMessage(cMessage* msg) override;
+@@ -191,6 +219,13 @@
+     }
+     virtual ~BaseProtocol();
+ 
++    // called by NtnLinkManager when a beacon copy arrives over a backup path;
++    // takes ownership of the frame
++    void receiveBackupFrame(BaseFrame1609_4* frame, int path);
++    // called by NtnLinkManager when another vehicle requests backup transmission
++    void receiveBackupRequest(int fromId);
++    virtual void finish() override;
++
+     virtual void initialize(int stage) override;
+ 
+     // register a higher level application by its id
+--- a/plexe/src/plexe/protocols/BaseProtocol.cc
++++ b/plexe/src/plexe/protocols/BaseProtocol.cc
+@@ -19,6 +19,8 @@
+ //
+ 
+ #include "plexe/protocols/BaseProtocol.h"
++#include "plexe/ntn/NtnLinkManager.h"
++#include "plexe/CC_Const.h"
+ 
+ #include "veins/modules/mac/ieee80211p/Mac1609_4.h"
+ #include "veins/base/utils/FindModule.h"
+@@ -118,11 +120,23 @@
+         if (Veins11pRadioDriver* driver = FindModule<Veins11pRadioDriver*>::findSubModule(getParentModule())) {
+             driver->registerNode(myId);
+         }
++
++        // NTN failover extension: register with the backup-link manager
++        ntn = NtnLinkManager::get();
++        if (ntn) ntn->registerVehicle(myId, this);
++        initTime = simTime();
++        lastSilent = SimTime(-1);
++        requestedUntil = SimTime(-1);
++        rxPathOut.setName("rxPath");
++        rxSenderOut.setName("rxSender");
++        rxAgeOut.setName("rxAge");
++        backupActiveOut.setName("backupActive");
+     }
+ }
+ 
+ BaseProtocol::~BaseProtocol()
+ {
++    if (ntn && NtnLinkManager::get() == ntn) ntn->unregisterVehicle(myId);
+     cancelAndDelete(sendBeacon);
+     sendBeacon = nullptr;
+     cancelAndDelete(recordData);
+@@ -160,7 +174,102 @@
+ 
+ void BaseProtocol::sendPlatooningMessage(int destinationAddress)
+ {
+-    sendDown(createBeacon(destinationAddress).release());
++    auto beacon = createBeacon(destinationAddress);
++    if (ntn) ntn->updatePosition(myId, check_and_cast<PlatooningBeacon*>(beacon->getEncapsulatedPacket())->getPositionX());
++    updateFailoverState();
++    if (ntn && ntn->hasBackup() && (backupActive || ntn->alwaysDuplicate())) {
++        auto* pkt = check_and_cast<PlatooningBeacon*>(beacon->getEncapsulatedPacket());
++        ntn->sendBackup(myId, pkt->getPositionX(), pkt->getPositionY(), beacon.get());
++    }
++    // the terrestrial copy is always sent: it is how recovery is detected
++    sendDown(beacon.release());
++}
++
++bool BaseProtocol::criticalSenderSilent()
++{
++    // Control-aware detection: the CACC law of a follower uses the data of the
++    // platoon leader and of the vehicle in front. Jamming can cut these links
++    // selectively (long links first) while short links keep working, so the
++    // detector watches each critical sender separately instead of the
++    // channel as a whole.
++    if (positionHelper->isLeader()) return false;
++    SimTime now = simTime();
++    int critical[2] = {positionHelper->getLeaderId(), positionHelper->getFrontId()};
++    for (int id : critical) {
++        if (id < 0 || id == myId) continue;
++        auto it = lastTnRxFrom.find(id);
++        SimTime last = (it == lastTnRxFrom.end()) ? initTime : it->second;
++        if (now - last > ntn->detectThreshold()) return true;
++    }
++    return false;
++}
++
++void BaseProtocol::updateFailoverState()
++{
++    if (!ntn) return;
++    SimTime now = simTime();
++    bool silent = criticalSenderSilent();
++    if (silent) {
++        lastSilent = now;
++        // ask the others to send over the backup path as well: the leader
++        // cannot detect the problem itself because its own links are fine
++        if (ntn->hasBackup()) ntn->sendBackupRequest(myId);
++    }
++    bool selfHold = lastSilent >= SIMTIME_ZERO && (now - lastSilent) <= ntn->holdTime();
++    bool requested = requestedUntil >= SIMTIME_ZERO && now <= requestedUntil;
++    bool active = silent || selfHold || requested;
++
++    if (active && !backupActive) {
++        backupActive = true;
++        backupActiveOut.record(1);
++    }
++    else if (!active && backupActive) {
++        backupActive = false;
++        backupActiveOut.record(0);
++    }
++
++    // acc_fallback: degrade on own detection, restore after the hold time
++    if (ntn->policy() == "acc_fallback" && !positionHelper->isLeader()) {
++        if ((silent || selfHold) && savedController < 0) {
++            // graceful degradation: radar-only ACC with a safe time headway
++            savedController = plexeTraciVehicle->getActiveController();
++            savedAccHeadway = plexeTraciVehicle->getACCHeadwayTime();
++            plexeTraciVehicle->setACCHeadwayTime(ntn->accHeadway());
++            plexeTraciVehicle->setActiveController(ACC);
++        }
++        else if (!(silent || selfHold) && savedController >= 0) {
++            plexeTraciVehicle->setACCHeadwayTime(savedAccHeadway);
++            plexeTraciVehicle->setActiveController(savedController);
++            savedController = -1;
++        }
++    }
++}
++
++void BaseProtocol::receiveBackupRequest(int fromId)
++{
++    Enter_Method_Silent();
++    requestedUntil = simTime() + ntn->holdTime();
++    // start right away instead of waiting for the next beacon tick
++    if (!backupActive) {
++        backupActive = true;
++        backupActiveOut.record(1);
++    }
++}
++
++void BaseProtocol::receiveBackupFrame(BaseFrame1609_4* frame, int path)
++{
++    Enter_Method_Silent();
++    take(frame);
++    handleUnicastMsg(frame, path);
++}
++
++void BaseProtocol::finish()
++{
++    BaseApplLayer::finish();
++    recordScalar("rxTn", rxTn);
++    recordScalar("rxUav", rxUav);
++    recordScalar("rxLeo", rxLeo);
++    recordScalar("rxDuplicate", rxDup);
+ }
+ 
+ std::unique_ptr<BaseFrame1609_4> BaseProtocol::createBeacon(int destinationAddress)
+@@ -199,7 +308,7 @@
+     return wsm;
+ }
+ 
+-void BaseProtocol::handleUnicastMsg(BaseFrame1609_4* unicast)
++void BaseProtocol::handleUnicastMsg(BaseFrame1609_4* unicast, int path)
+ {
+ 
+     ASSERT2(unicast, "received a frame not of type UnicastMessage");
+@@ -209,6 +318,26 @@
+ 
+     if (PlatooningBeacon* epkt = dynamic_cast<PlatooningBeacon*>(enc)) {
+ 
++        // NTN extension -------------------------------------------------
++        int sender = epkt->getVehicleId();
++        if (path == 0) lastTnRxFrom[sender] = simTime();   // TN link from sender alive
++        // the same beacon may arrive over several paths: keep only the
++        // first copy, and never go back in time
++        auto last = lastSeqFrom.find(sender);
++        if (last != lastSeqFrom.end() && epkt->getSequenceNumber() <= last->second) {
++            rxDup++;
++            delete unicast;
++            return;
++        }
++        lastSeqFrom[sender] = epkt->getSequenceNumber();
++        if (path == 0) rxTn++;
++        else if (path == 1) rxUav++;
++        else rxLeo++;
++        rxPathOut.record(path);
++        rxSenderOut.record(sender);
++        rxAgeOut.record(simTime().dbl() - epkt->getTime());
++        // ----------------------------------------------------------------
++
+         // invoke messageReceived() method of subclass
+         messageReceived(epkt, unicast);
+ 

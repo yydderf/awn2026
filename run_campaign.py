@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""
+run_campaign.py -- run the simulation campaigns and collect per-run metrics.
+
+Each run = one OMNeT++ (Veins/Plexe/ComFASE + NtnLinkManager) simulation of a
+4-car CACC platoon whose leader brakes at t = 9 s while a jamming attack is
+injected on the 802.11p link. Metrics (see analysis/metrics.py) are appended
+to results/<campaign>.csv; raw OMNeT++ files are deleted unless --keep.
+
+Campaigns
+  main     : attack type x attack start x duration x policy x repetitions
+  latency  : extra one-way delay on the LEO path (how much latency CACC tolerates)
+  detect   : detection threshold sensitivity
+  smoke    : a handful of runs to check the installation
+
+Usage
+  python3 run_campaign.py smoke
+  python3 run_campaign.py main --jobs 2
+"""
+import argparse
+import itertools
+import os
+import subprocess
+import sys
+from multiprocessing import Pool
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, 'analysis'))
+from metrics import run_metrics   # noqa: E402
+
+# Location of the built simulation stack (see README.md, "Setup")
+SIM_ROOT = os.environ.get('SIM_ROOT', '/opt/sim')
+COMFASE = os.path.join(SIM_ROOT, 'ComFASE')
+EXP_DIR = os.path.join(COMFASE, 'plexe', 'examples', 'ntn_failover')
+OUT_DIR = os.path.join(HERE, 'results')
+
+# Failover policies compared in the study -> OMNeT++ overrides
+POLICIES = {
+    'TN only':        {'policy': '"tn_only"'},
+    'ACC fallback':   {'policy': '"acc_fallback"'},
+    'UAV (in-band)':  {'policy': '"uav"', 'uavInBand': 'true'},
+    'UAV':            {'policy': '"uav"'},
+    'LEO regen.':     {'policy': '"leo"', 'leoArch': '"regenerative"'},
+    'LEO transp.':    {'policy': '"leo"', 'leoArch': '"transparent"'},
+    'UAV+LEO':        {'policy': '"uav_leo"'},
+    'LEO always-dup': {'policy': '"leo_dup"'},
+}
+ATTACKS = {'barrage': 'barrageJammingAttack', 'deceptive': 'deceptiveJammingAttack'}
+
+
+def omnet_cmd(run_id, attack, start, dur, ntn_over, rep):
+    """Build the opp_run command line for one simulation."""
+    libs = ['../../../comfase/src/comfase', '../../../veins/src/veins', '../../src/plexe']
+    cmd = ['opp_run', '-u', 'Cmdenv', '-c', 'Braking', '-r', '0',
+           '-n', '.:../../src/plexe:../../../veins/src/veins:../../../comfase/src']
+    for l in libs:
+        cmd += ['-l', l]
+    cmd += [f'--seed-set={rep}',
+            f'--output-vector-file=results/{run_id}.vec',
+            f'--output-scalar-file=results/{run_id}.sca']
+    if attack:
+        cmd += [f'--*.comfase.{ATTACKS[attack]}=true',
+                f'--*.comfase.attackStartTime={start}s',
+                f'--*.comfase.attackEndTime={start + dur}s']
+    for k, val in ntn_over.items():
+        cmd += [f'--*.ntn.{k}={val}']
+    return cmd
+
+
+def run_one(job):
+    """Run one simulation and return its metrics row (dict)."""
+    run_id, params, keep = job
+    cmd = omnet_cmd(run_id, params['attack'], params['start'], params['dur'],
+                    params['ntn'], params['rep'])
+    log = os.path.join(EXP_DIR, 'results', run_id + '.log')
+    with open(log, 'w') as f:
+        rc = subprocess.call(cmd, cwd=EXP_DIR, stdout=f, stderr=subprocess.STDOUT)
+    row = {k: v for k, v in params.items() if k != 'ntn'}
+    row['run_id'] = run_id
+    row['rc'] = rc
+    base = os.path.join(EXP_DIR, 'results', run_id)
+    try:
+        t0 = params['start'] if params['attack'] else 8.0
+        row.update(run_metrics(base + '.vec', base + '.sca', base + '.log',
+                               t0, t0 + params['dur']))
+    except Exception as e:                       # keep the campaign going
+        row['error'] = repr(e)
+    if not keep:
+        for ext in ('.vec', '.vci', '.sca', '.log'):
+            try:
+                os.remove(base + ext)
+            except FileNotFoundError:
+                pass
+    return row
+
+
+def campaign_jobs(name):
+    """Yield (run_id, params) for a campaign."""
+    if name == 'smoke':
+        for pol in ('TN only', 'LEO regen.'):
+            yield dict(attack='barrage', start=8.0, dur=4.0, policy=pol,
+                       ntn=POLICIES[pol], rep=0)
+    elif name == 'main':
+        starts = np.round(np.arange(6.0, 10.01, 0.2), 1)      # braking starts at 9 s
+        for attack, start, dur, pol, rep in itertools.product(
+                ATTACKS, starts, (2.0, 5.0), POLICIES, range(3)):
+            yield dict(attack=attack, start=float(start), dur=dur, policy=pol,
+                       ntn=POLICIES[pol], rep=rep)
+        for pol, rep in itertools.product(POLICIES, range(3)):   # golden runs
+            yield dict(attack=None, start=8.0, dur=5.0, policy=pol,
+                       ntn=POLICIES[pol], rep=rep)
+    elif name == 'latency':
+        # reactive LEO failover with extra one-way delay added to the path
+        for extra, start, rep in itertools.product(
+                (0, 25, 50, 100, 150, 200, 300, 400, 600, 800),
+                (7.0, 8.0, 8.6, 9.0), range(5)):
+            ntn = dict(POLICIES['LEO regen.'], leoExtraDelay=f'{extra}ms')
+            yield dict(attack='barrage', start=start, dur=5.0,
+                       policy=f'LEO +{extra} ms', extra_ms=extra, ntn=ntn, rep=rep)
+    elif name == 'detect':
+        for th, start, rep in itertools.product(
+                (0.15, 0.3, 0.5, 1.0, 2.0), np.round(np.arange(6.0, 10.01, 0.4), 1), range(3)):
+            ntn = dict(POLICIES['LEO regen.'], detectThreshold=f'{th}s')
+            yield dict(attack='barrage', start=float(start), dur=5.0,
+                       policy=f'detect {th}s', threshold=th, ntn=ntn, rep=rep)
+    else:
+        raise SystemExit(f'unknown campaign {name}')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('campaign', choices=['smoke', 'main', 'latency', 'detect'])
+    ap.add_argument('--jobs', type=int, default=os.cpu_count())
+    ap.add_argument('--keep', action='store_true', help='keep raw OMNeT++ files')
+    args = ap.parse_args()
+
+    import pandas as pd
+    os.makedirs(OUT_DIR, exist_ok=True)
+    os.makedirs(os.path.join(EXP_DIR, 'results'), exist_ok=True)
+    jobs = [(f'{args.campaign}_{i:05d}', p, args.keep)
+            for i, p in enumerate(campaign_jobs(args.campaign))]
+    print(f'{args.campaign}: {len(jobs)} runs on {args.jobs} workers', flush=True)
+    rows = []
+    with Pool(args.jobs) as pool:
+        for i, row in enumerate(pool.imap_unordered(run_one, jobs), 1):
+            rows.append(row)
+            if i % 50 == 0 or i == len(jobs):
+                print(f'  {i}/{len(jobs)}', flush=True)
+    df = pd.DataFrame(rows).sort_values('run_id')
+    out = os.path.join(OUT_DIR, f'{args.campaign}.csv')
+    df.to_csv(out, index=False)
+    bad = df[(df.rc != 0) | df.get('error', pd.Series(dtype=str)).notna()] \
+        if 'error' in df else df[df.rc != 0]
+    print(f'wrote {out}; failed runs: {len(bad)}')
+
+
+if __name__ == '__main__':
+    main()

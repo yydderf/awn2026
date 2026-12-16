@@ -1,0 +1,52 @@
+# Advanced Wireless Networking 2026 Final Project
+
+### Requirements
+
+> tested under Ubuntu 26.04
+
+- gcc 13
+- Python 3.13
+- OMNeT++ 5.6.2
+- SUMO 1.9.2
+- ComFASE (commit `d450671`), including Veins 5.2 and Plexe 3.0a2
+- Python packages: `sgp4`, `numpy`, `pandas`, `matplotlib`
+
+### Quick Start
+
+```bash
+SIM_ROOT=/opt/awn_sim ./setup.sh # everything is built under $SIM_ROOT
+source scripts/env.sh        # written by setup.sh: PATH, SUMO_HOME, LD_LIBRARY_PATH
+python3 run_campaign.py smoke   # 2 runs: "TN only" should be severe, "LEO regen." negligible
+```
+
+Or with Docker (Ubuntu 24.04 image, Python tools in a venv at `/opt/venv`):
+
+```bash
+docker build -t awn-ntn .                       # runs setup.sh inside the image
+mkdir -p results figures
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD/results:/work/src/results" \
+  -v "$PWD/figures:/work/src/figures" \
+  awn-ntn python3 run_campaign.py smoke         # any command below works the same way
+```
+
+Reproduce the results and the figures:
+
+```bash
+python3 run_campaign.py main    --jobs 2   # 2,040 runs (~80 min on 2 cores) -> results/main.csv
+python3 run_campaign.py latency --jobs 2   #   200 runs -> results/latency.csv
+python3 run_campaign.py detect  --jobs 2   #   165 runs -> results/detect.csv
+python3 analysis/make_figures.py           # -> figures/*.png, *.pdf, summary_*.csv
+```
+
+`--jobs` defaults to the number of CPU cores. Add `--keep` to keep the raw
+OMNeT++ `.vec`/`.sca` files of every run.
+
+Figures only, if you already have the campaign CSVs in `results/` (they are not
+in git; no simulator needed):
+
+```bash
+pip install sgp4 numpy pandas matplotlib
+python3 leo/gen_leo_trace.py --out leo/leo_trace.csv   # needed for fig6 (~1 min)
+python3 analysis/make_figures.py
+```
