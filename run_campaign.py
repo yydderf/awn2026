@@ -138,17 +138,20 @@ def main():
     args = ap.parse_args()
 
     import pandas as pd
+    from tqdm import tqdm
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(os.path.join(EXP_DIR, 'results'), exist_ok=True)
     jobs = [(f'{args.campaign}_{i:05d}', p, args.keep)
             for i, p in enumerate(campaign_jobs(args.campaign))]
     print(f'{args.campaign}: {len(jobs)} runs on {args.jobs} workers', flush=True)
-    rows = []
-    with Pool(args.jobs) as pool:
-        for i, row in enumerate(pool.imap_unordered(run_one, jobs), 1):
+    rows, failed = [], 0
+    with Pool(args.jobs) as pool, \
+            tqdm(total=len(jobs), desc=args.campaign, unit='run', dynamic_ncols=True) as bar:
+        for row in pool.imap_unordered(run_one, jobs):
             rows.append(row)
-            if i % 50 == 0 or i == len(jobs):
-                print(f'  {i}/{len(jobs)}', flush=True)
+            failed += row['rc'] != 0 or 'error' in row
+            bar.set_postfix(failed=failed, refresh=False)
+            bar.update()
     df = pd.DataFrame(rows).sort_values('run_id')
     out = os.path.join(OUT_DIR, f'{args.campaign}.csv')
     df.to_csv(out, index=False)

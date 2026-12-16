@@ -17,7 +17,7 @@ RUN apt-get update \
         libx11-6 libxext6 libxrender1 libgl1 \
  && rm -rf /var/lib/apt/lists/*
 
-# All Python tools (SUMO, sgp4, numpy, pandas, matplotlib) go into this venv.
+# All Python packages (requirements.txt) go into this venv.
 RUN python3.13 -m venv /opt/venv
 ENV VIRTUAL_ENV=/opt/venv \
     PATH=/opt/venv/bin:$PATH \
@@ -26,14 +26,25 @@ ENV VIRTUAL_ENV=/opt/venv \
 
 WORKDIR /work/src
 
-# Only what setup.sh needs, so editing the analysis scripts does not trigger a rebuild.
+# One layer per setup.sh stage, slowest-changing first. Editing a file only
+# rebuilds from the layer that copies it:
+#   plexe_ntn/, patches/   -> Plexe rebuild (~minutes), OMNeT++/Veins kept
+#   requirements.txt       -> pip install only
+#   sim/, leo/             -> experiment directory only
+#   run_campaign.py, analysis/, README.md -> nothing but a file copy
 COPY setup.sh ./
+RUN ./setup.sh stack
+
 COPY plexe_ntn ./plexe_ntn
 COPY patches ./patches
+RUN ./setup.sh plexe
+
+COPY requirements.txt ./
+RUN ./setup.sh python
+
 COPY sim ./sim
 COPY leo/gen_leo_trace.py ./leo/
-RUN ./setup.sh \
- && rm -rf /var/lib/apt/lists/* \
+RUN ./setup.sh experiment \
  && chmod -R a+rwX "$SIM_ROOT/ComFASE/plexe/examples/ntn_failover"
 
 COPY run_campaign.py README.md ./

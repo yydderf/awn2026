@@ -7,8 +7,17 @@
 #
 # Tested on Ubuntu 24.04 (gcc 13, Python 3.13), 2 cores: ~25 min.
 #
-# Usage:   SIM_ROOT=/opt/sim ./setup.sh
+# Usage:   SIM_ROOT=/opt/sim ./setup.sh            # all stages
+#          SIM_ROOT=/opt/sim ./setup.sh python     # only the named stage(s)
 # Then:    source scripts/env.sh   (written by this script)
+#
+# Stages, in order (the Dockerfile runs each in its own layer, so changing
+# requirements.txt or the scripts does not rebuild OMNeT++/Veins/Plexe):
+#   system      apt packages
+#   stack       OMNeT++, ComFASE injector, Veins          (slow, no project files)
+#   plexe       Plexe + this project's NTN extension      (plexe_ntn/, patches/)
+#   python      pip install -r requirements.txt
+#   experiment  experiment directory, LEO trace, scripts/env.sh  (sim/, leo/)
 # =============================================================================
 set -euo pipefail
 
@@ -18,20 +27,27 @@ COMFASE_COMMIT=d450671a37bf39e03f60cd8bba90966e17679caf
 OPP=omnetpp-5.6.2
 JOBS="${JOBS:-$(nproc)}"
 
+STAGES="${*:-system stack plexe python experiment}"
+for st in $STAGES; do
+    case "$st" in system|stack|plexe|python|experiment) ;;
+        *) echo "unknown stage: $st" >&2; exit 2 ;; esac
+done
+want() { [[ " $STAGES " == *" $1 "* ]]; }
+
 mkdir -p "$SIM_ROOT"
 cd "$SIM_ROOT"
+export PATH="$SIM_ROOT/$OPP/bin:$PATH"
 
-# ---------------------------------------------------------------- packages ---
-SUDO=sudo; [ "$(id -u)" -eq 0 ] && SUDO=""      # e.g. inside the Docker image
-if command -v apt-get >/dev/null; then
+# ---------------------------------------------------------------- system -----
+if want system && command -v apt-get >/dev/null; then
+    SUDO=sudo; [ "$(id -u)" -eq 0 ] && SUDO=""      # e.g. inside the Docker image
     $SUDO apt-get update -qq
     $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
         build-essential flex bison perl python3 python3-pip libxml2-dev zlib1g-dev git curl patch
 fi
-python3 -m pip install --break-system-packages -q eclipse-sumo==1.9.2 sgp4 numpy pandas matplotlib \
-    || python3 -m pip install -q eclipse-sumo==1.9.2 sgp4 numpy pandas matplotlib
 
-# ---------------------------------------------------------------- OMNeT++ ----
+# ---------------------------------------------------------------- stack ------
+if want stack; then
 if [ ! -x "$SIM_ROOT/$OPP/bin/opp_run" ]; then
     curl -sSL "https://github.com/omnetpp/omnetpp/releases/download/$OPP/$OPP-src-linux.tgz" | tar xz
     cd "$OPP"
@@ -44,9 +60,7 @@ if [ ! -x "$SIM_ROOT/$OPP/bin/opp_run" ]; then
     make -j"$JOBS" MODE=release
     cd "$SIM_ROOT"
 fi
-export PATH="$SIM_ROOT/$OPP/bin:$PATH"
 
-# ---------------------------------------------------------------- ComFASE ----
 if [ ! -d ComFASE ]; then
     git clone -q https://github.com/das-rise/ComFASE.git
 fi
@@ -64,9 +78,13 @@ make -C comfase MODE=release -j"$JOBS"
 # 2) Veins (ComFASE's copy, with the attack hooks)
 ( cd veins && ./configure )
 make -C veins MODE=release -j"$JOBS"
+cd "$SIM_ROOT"
+fi
 
-# 3) Plexe: Python-3 configure + NTN extension
-cd plexe
+# ---------------------------------------------------------------- plexe ------
+# Plexe: Python-3 configure + NTN extension
+if want plexe; then
+cd "$SIM_ROOT/ComFASE/plexe"
 python3 - <<'EOF'
 import re
 s = open('configure').read()
@@ -82,8 +100,18 @@ fi
 ./configure --with-veins=../veins
 grep -q 'comfase/src' src/makefrag || echo 'CFLAGS += -I../../comfase/src' >> src/makefrag
 make MODE=release -j"$JOBS"
+cd "$SIM_ROOT"
+fi
 
-# 4) experiment directory
+# ---------------------------------------------------------------- python -----
+if want python; then
+    python3 -m pip install --break-system-packages -q -r "$HERE/requirements.txt" \
+        || python3 -m pip install -q -r "$HERE/requirements.txt"
+fi
+
+# ---------------------------------------------------------------- experiment -
+if want experiment; then
+cd "$SIM_ROOT/ComFASE/plexe"
 EXP=examples/ntn_failover
 mkdir -p "$EXP/results" "$EXP/comfase/injectorVeins"
 cp -r examples/platooning_comfase/sumocfg examples/platooning_comfase/config.xml "$EXP/"
@@ -94,7 +122,6 @@ if [ ! -f "$HERE/leo/leo_trace.csv" ]; then
 fi
 cp "$HERE/leo/leo_trace.csv" "$EXP/"
 
-# ---------------------------------------------------------------- env file ---
 mkdir -p "$HERE/scripts"
 cat > "$HERE/scripts/env.sh" <<EOF
 # source this file before running run_campaign.py
@@ -103,4 +130,5 @@ export SUMO_HOME=\$(python3 -c "import sumo,os;print(os.path.dirname(sumo.__file
 export PATH=$SIM_ROOT/$OPP/bin:\$SUMO_HOME/bin:\$PATH
 export LD_LIBRARY_PATH=$SIM_ROOT/ComFASE/comfase/src:$SIM_ROOT/ComFASE/veins/src:$SIM_ROOT/ComFASE/plexe/src:\${LD_LIBRARY_PATH:-}
 EOF
-echo "Done. Next:  source $HERE/scripts/env.sh && python3 $HERE/run_campaign.py smoke"
+fi
+echo "Done ($STAGES). Next:  source $HERE/scripts/env.sh && python3 $HERE/run_campaign.py smoke"

@@ -9,7 +9,7 @@
 - OMNeT++ 5.6.2
 - SUMO 1.9.2
 - ComFASE (commit `d450671`), including Veins 5.2 and Plexe 3.0a2
-- Python packages: `sgp4`, `numpy`, `pandas`, `matplotlib`
+- Python packages (`requirements.txt`): `sgp4`, `numpy`, `pandas`, `matplotlib`, `tqdm`
 
 ### Quick Start
 
@@ -46,7 +46,7 @@ Figures only, if you already have the campaign CSVs in `results/` (they are not
 in git; no simulator needed):
 
 ```bash
-pip install sgp4 numpy pandas matplotlib
+pip install -r requirements.txt
 python3 leo/gen_leo_trace.py --out leo/leo_trace.csv   # needed for fig6 (~1 min)
 python3 analysis/make_figures.py
 ```

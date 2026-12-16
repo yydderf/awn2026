@@ -1,0 +1,8 @@
+# Python packages for the simulation (SUMO) and the analysis scripts.
+# Installed by `setup.sh python` and in a separate, cheap Docker layer.
+eclipse-sumo==1.9.2
+sgp4
+numpy
+pandas
+matplotlib
+tqdm
