@@ -3,14 +3,14 @@
 compare_comfase.py -- check that this project reproduces ComFASE under attack.
 
 ComFASE's repository has a reference only for the no-attack braking run. This
-script generates the attack case: every configuration of the TN-only baseline
+script generates the attack case: every configuration of the V2V-only baseline
 (campaign "main", seed 0, plus the no-attack run) is simulated twice,
 
   ref  : ComFASE's own example (plexe_ref/examples/platooning_comfase,
          config Braking, run 2 = CACC) on an unmodified Plexe build
          (built by `setup.sh reference`; part of the Docker image)
   ours : this project's experiment (plexe/examples/ntn_failover) on the
-         NTN-patched Plexe, policy tn_only
+         NTN-patched Plexe, policy v2v_only
 
 with the same ComFASE attack, seed and SUMO scenario. Both runs log SUMO's
 trajectories (fcd output) and collisions. The script compares speed,
@@ -58,7 +58,7 @@ def opp_cmd(which, params, tmp):
         cmd += [f'--*.comfase.{rc.ATTACKS[params["attack"]]}=true',
                 f'--*.comfase.attackStartTime={start}s', f'--*.comfase.attackEndTime={end}s']
     if which == 'ours':
-        cmd += ['--*.ntn.policy="tn_only"']
+        cmd += ['--*.ntn.policy="v2v_only"']
     else:
         # headless: skip ComFASE's sumo-gui-only commands (camera tracking), as
         # this project's ini does; they do not affect the simulation
@@ -133,7 +133,7 @@ def main():
     import pandas as pd
     from tqdm import tqdm
     jobs = [(f'main_{i:05d}', p) for i, p in enumerate(rc.campaign_jobs('main'))
-            if p['policy'] == 'TN only' and p['rep'] == 0]
+            if p['policy'] == 'V2V only' and p['rep'] == 0]
     jobs = jobs[:args.limit] if args.limit else jobs
     print(f'{len(jobs)} configurations x 2 builds on {args.jobs} workers', flush=True)
     rows = []

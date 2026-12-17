@@ -8,14 +8,14 @@ renders a video for slides:
 
   * one road strip per policy: the 4 cars (positions relative to the leader),
     the gaps, and above each follower how its latest leader beacon arrived
-    (TN / UAV / LEO) and how old that information is;
+    (V2V / UAV / LEO) and how old that information is;
   * below: smallest gap in the platoon and oldest leader information over
     time, with the attack window shaded and the braking onset marked.
 
 Usage
-  python3 animate.py                                   # barrage 8-13 s, TN only vs LEO regen.
+  python3 animate.py                                   # barrage 8-13 s, V2V only vs LEO regen.
   python3 animate.py --attack deceptive --start 8.6 --dur 2 \\
-      --policy "TN only" --policy "ACC fallback" --policy "UAV"
+      --policy "V2V only" --policy "ACC fallback" --policy "UAV"
 Output: figures/anim_<attack>_<start>s_<dur>s.mp4 (.gif without ffmpeg) and a
         .png keyframe at the first collision (or at the end).
 """
@@ -38,12 +38,12 @@ from omnetvec import read_vec      # noqa: E402
 
 FIG = os.path.join(HERE, 'figures')
 DT = 0.01                          # SUMO step
-PATH_NAME = {0: 'TN', 1: 'UAV', 2: 'LEO'}
+PATH_NAME = {0: 'V2V', 1: 'UAV', 2: 'LEO'}
 PATH_COLOR = {0: '#1e8e3e', 1: '#7b3fe4', 2: '#1240e0'}
 STALE = '#d93025'
 # policy colours: same as analysis/make_figures.py
 POLICY_COLOR = dict(zip(
-    ['TN only', 'ACC fallback', 'UAV (in-band)', 'UAV', 'LEO regen.', 'LEO transp.', 'UAV+LEO', 'LEO always-dup'],
+    ['V2V only', 'ACC fallback', 'UAV (in-band)', 'UAV', 'LEO regen.', 'LEO transp.', 'UAV+LEO', 'LEO always-dup'],
     ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']))
 
 
@@ -167,7 +167,7 @@ def render(sims, data, times, args, length, out):
         ax.set_xlim(times[0], times[-1])
         ax.axvspan(args.start, end, color=STALE, alpha=0.08, lw=0)
         ax.axvline(9.0, color=ink2, ls='--', lw=1)
-        ax.text(9.05, 0.97, 'braking', transform=ax.get_xaxis_transform(), fontsize=9, color=ink2, va='top')
+        ax.text(9.05, 0.84, 'braking', transform=ax.get_xaxis_transform(), fontsize=9, color=ink2, va='top')
         ax.text(args.start + 0.05, 0.97, 'jamming', transform=ax.get_xaxis_transform(), fontsize=9,
                 color=STALE, va='top')
         ax.set_xlabel('time [s]')
@@ -264,7 +264,7 @@ def main():
     ap.add_argument('--start', type=float, default=8.0, help='attack start [s]')
     ap.add_argument('--dur', type=float, default=5.0, help='attack duration [s]')
     ap.add_argument('--policy', action='append', choices=list(rc.POLICIES), metavar='NAME',
-                    help='policy to show (repeatable; default "TN only" and "LEO regen.")')
+                    help='policy to show (repeatable; default "V2V only" and "LEO regen.")')
     ap.add_argument('--rep', type=int, default=0, help='seed (repetition)')
     ap.add_argument('--t0', type=float, default=6.0, help='first simulated second shown')
     ap.add_argument('--t1', type=float, default=16.0, help='last simulated second shown')
@@ -272,7 +272,7 @@ def main():
     ap.add_argument('--fps', type=int, default=25)
     ap.add_argument('--out', help='output path without extension')
     args = ap.parse_args()
-    policies = args.policy or ['TN only', 'LEO regen.']
+    policies = args.policy or ['V2V only', 'LEO regen.']
 
     os.makedirs(FIG, exist_ok=True)
     out = args.out or os.path.join(FIG, f'anim_{args.attack}_{args.start:g}s_{args.dur:g}s')

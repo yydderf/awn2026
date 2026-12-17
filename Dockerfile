@@ -54,7 +54,12 @@ RUN ./setup.sh experiment \
 COPY leo ./leo
 RUN ./setup.sh tle
 
-COPY run_campaign.py compare_comfase.py README.md ./
+# fonts for sumo-gui (view.sh); headless runs do not need them
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY run_campaign.py compare_comfase.py animate.py view.py README.md ./
 COPY analysis ./analysis
 # results/ and figures/ are not in git: mount them from the host at run time.
 RUN mkdir -p results figures && chmod a+rwx results figures

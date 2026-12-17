@@ -17,7 +17,7 @@ namespace plexe {
 class BaseProtocol;
 
 // Which network carried a beacon (also used for statistics).
-enum class NtnPath { TN = 0, UAV = 1, LEO = 2 };
+enum class NtnPath { V2V = 0, UAV = 1, LEO = 2 };
 
 class NtnLinkManager : public omnetpp::cSimpleModule {
 public:
@@ -62,7 +62,7 @@ private:
     bool leoLink(double& delay);
 
     // ---- helpers
-    bool tnUnderAttackNow() const;      // ComFASE barrage/deceptive window active?
+    bool v2vUnderAttackNow() const;      // ComFASE barrage/deceptive window active?
     void loadLeoTrace(const std::string& file);
     // LEO geometry at simulation time t (interpolated from the trace)
     bool leoState(omnetpp::simtime_t t, double& elevDeg, double& slantKm, double& traceT);

@@ -138,7 +138,7 @@ void NtnLinkManager::unregisterVehicle(int id)
     vehicles_.erase(id);
 }
 
-bool NtnLinkManager::tnUnderAttackNow() const
+bool NtnLinkManager::v2vUnderAttackNow() const
 {
     if (!comfase_) return false;
     bool jam = comfase_->par("barrageJammingAttack").boolValue() || comfase_->par("deceptiveJammingAttack").boolValue() || comfase_->par("destructiveInterferenceAttack").boolValue();
@@ -259,7 +259,7 @@ void NtnLinkManager::deliver(int senderId, double x, const veins::BaseFrame1609_
             // receiver position: platoon members are within a few tens of
             // metres, so the sender position is used for the geometry
             bool ok = uavHop(x, txUav_, dDown);
-            if (uavInBand_ && tnUnderAttackNow()) ok = false;   // car receiver is jammed
+            if (uavInBand_ && v2vUnderAttackNow()) ok = false;   // car receiver is jammed
             if (ok) {
                 double d = uavUpDelay + uavProc_ + dDown;
                 auto* m = new NtnDelivery(dst, NtnPath::UAV, isRequest ? nullptr : frame->dup());

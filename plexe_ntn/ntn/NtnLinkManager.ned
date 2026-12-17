@@ -2,7 +2,7 @@
 // NtnLinkManager -- backup (non-terrestrial) links for platooning beacons.
 //
 // One instance per network. Vehicles' BaseProtocol modules register with it.
-// When a vehicle detects that its terrestrial 802.11p link (TN) is silent
+// When a vehicle detects that its terrestrial 802.11p link (V2V) is silent
 // (e.g. because of jamming), it hands copies of its beacons to this module,
 // which delivers them to the other platoon members over a UAV relay and/or a
 // LEO satellite path with modelled delay and loss.
@@ -16,15 +16,15 @@ simple NtnLinkManager
         @display("i=misc/satellite");
 
         // ---------------- failover policy ----------------
-        // tn_only      : no backup, no reaction (baseline, as in ComFASE)
-        // acc_fallback : degrade CACC -> ACC when TN is silent (no backup link)
+        // v2v_only      : no backup, no reaction (baseline, as in ComFASE)
+        // acc_fallback : degrade CACC -> ACC when V2V is silent (no backup link)
         // uav          : fail over to the UAV relay
         // leo          : fail over to the LEO satellite path
         // uav_leo      : UAV relay and LEO in parallel (receiver keeps the first copy)
         // leo_dup      : always duplicate every beacon on LEO (no detection needed)
-        string policy = default("tn_only");
-        double detectThreshold @unit(s) = default(0.3s);  // TN silence before failover
-        double holdTime @unit(s) = default(1s);           // keep backup after TN returns
+        string policy = default("v2v_only");
+        double detectThreshold @unit(s) = default(0.3s);  // V2V silence before failover
+        double holdTime @unit(s) = default(1s);           // keep backup after V2V returns
         double accHeadway @unit(s) = default(1.2s);       // headway used by acc_fallback
 
         // ---------------- UAV relay (amplify-and-forward-free, decode-and-forward) ----
@@ -61,6 +61,6 @@ simple NtnLinkManager
         double leoPerLos = default(0.01);   // packet error rate, LoS to satellite
         double leoPerNlos = default(0.5);   // packet error rate, blocked (trees, structures)
 
-        // name of the ComFASE injector module (to learn when TN is under attack)
+        // name of the ComFASE injector module (to learn when V2V is under attack)
         string comfaseModule = default("comfase");
 }

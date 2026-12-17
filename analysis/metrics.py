@@ -103,7 +103,7 @@ def run_metrics(vec_path, sca_path, log_path, attack_start, attack_end):
                 first = min(first, t[0])
     m['detect_delay'] = first - attack_start if np.isfinite(first) else np.nan
 
-    for k in ('rxTn', 'rxUav', 'rxLeo', 'rxDuplicate'):
+    for k in ('rxV2v', 'rxUav', 'rxLeo', 'rxDuplicate'):
         m[k] = sum(s.get((f'Highway.node[{n}].prot', k), 0) for n in range(N_CARS))
     for k in ('uavSent', 'uavDelivered', 'leoSent', 'leoDelivered', 'backupRequests', 'leoTimeOffset'):
         m[k] = s.get(('Highway.ntn', k), np.nan)

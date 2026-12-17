@@ -16,14 +16,14 @@
 +    // backup-link manager (nullptr if the network has none)
 +    class NtnLinkManager* ntn = nullptr;
 +    // last time a beacon from each sender arrived over the terrestrial link
-+    std::map<int, SimTime> lastTnRxFrom;
++    std::map<int, SimTime> lastV2vRxFrom;
 +    SimTime initTime;
-+    // last time the TN was considered impaired (for the hold timer)
++    // last time the V2V link was considered impaired (for the hold timer)
 +    SimTime lastSilent;
 +    // another vehicle asked us to send over the backup path until this time
 +    SimTime requestedUntil;
 +    // true if a sender this vehicle's controller depends on (leader, front)
-+    // has been silent on the TN for longer than detectThreshold
++    // has been silent on the V2V link for longer than detectThreshold
 +    bool criticalSenderSilent();
 +    // true while this vehicle sends its beacons over the backup path(s)
 +    bool backupActive = false;
@@ -32,10 +32,10 @@
 +    double savedAccHeadway = 0;
 +    // newest sequence number accepted from each sender (drops duplicates/old copies)
 +    std::map<int, int> lastSeqFrom;
-+    // statistics: per received beacon -> path (0 TN, 1 UAV, 2 LEO), sender, age
++    // statistics: per received beacon -> path (0 V2V, 1 UAV, 2 LEO), sender, age
 +    cOutVector rxPathOut, rxSenderOut, rxAgeOut, backupActiveOut;
-+    long rxTn = 0, rxUav = 0, rxLeo = 0, rxDup = 0;
-+    // re-evaluate the TN-silence detector and switch backup / ACC fallback
++    long rxV2v = 0, rxUav = 0, rxLeo = 0, rxDup = 0;
++    // re-evaluate the V2V-silence detector and switch backup / ACC fallback
 +    void updateFailoverState();
 +
      /**
@@ -46,7 +46,7 @@
  
      // handles and application layer message
 -    void handleUnicastMsg(BaseFrame1609_4* unicast);
-+    // path: 0 = TN (802.11p), 1 = UAV relay, 2 = LEO (see NtnPath)
++    // path: 0 = V2V (802.11p), 1 = UAV relay, 2 = LEO (see NtnPath)
 +    void handleUnicastMsg(BaseFrame1609_4* unicast, int path = 0);
  
      // override handleMessage to manager upper layer gate array
@@ -128,8 +128,8 @@
 +    int critical[2] = {positionHelper->getLeaderId(), positionHelper->getFrontId()};
 +    for (int id : critical) {
 +        if (id < 0 || id == myId) continue;
-+        auto it = lastTnRxFrom.find(id);
-+        SimTime last = (it == lastTnRxFrom.end()) ? initTime : it->second;
++        auto it = lastV2vRxFrom.find(id);
++        SimTime last = (it == lastV2vRxFrom.end()) ? initTime : it->second;
 +        if (now - last > ntn->detectThreshold()) return true;
 +    }
 +    return false;
@@ -197,7 +197,7 @@
 +void BaseProtocol::finish()
 +{
 +    BaseApplLayer::finish();
-+    recordScalar("rxTn", rxTn);
++    recordScalar("rxV2v", rxV2v);
 +    recordScalar("rxUav", rxUav);
 +    recordScalar("rxLeo", rxLeo);
 +    recordScalar("rxDuplicate", rxDup);
@@ -219,7 +219,7 @@
  
 +        // NTN extension -------------------------------------------------
 +        int sender = epkt->getVehicleId();
-+        if (path == 0) lastTnRxFrom[sender] = simTime();   // TN link from sender alive
++        if (path == 0) lastV2vRxFrom[sender] = simTime();   // V2V link from sender alive
 +        // the same beacon may arrive over several paths: keep only the
 +        // first copy, and never go back in time
 +        auto last = lastSeqFrom.find(sender);
@@ -229,7 +229,7 @@
 +            return;
 +        }
 +        lastSeqFrom[sender] = epkt->getSequenceNumber();
-+        if (path == 0) rxTn++;
++        if (path == 0) rxV2v++;
 +        else if (path == 1) rxUav++;
 +        else rxLeo++;
 +        rxPathOut.record(path);

@@ -16,7 +16,7 @@
 ```bash
 SIM_ROOT=/opt/awn_sim ./setup.sh # everything is built under $SIM_ROOT
 source scripts/env.sh        # written by setup.sh: PATH, SUMO_HOME, LD_LIBRARY_PATH
-python3 run_campaign.py smoke   # 2 runs: "TN only" should be severe, "LEO regen." negligible
+python3 run_campaign.py smoke   # 2 runs: "V2V only" should be severe, "LEO regen." negligible
 ```
 
 Or with Docker (Ubuntu 24.04 image, Python tools in a venv at `/opt/venv`):
@@ -45,7 +45,7 @@ OMNeT++ `.vec`/`.sca` files of every run.
 Baseline only (ComFASE barrage/deceptive jamming, no failover; 255 runs, ~40 s on 16 cores):
 
 ```bash
-python3 run_campaign.py main --policy "TN only"   # -> results/main_tn-only.csv
+python3 run_campaign.py main --policy "V2V only"   # -> results/main_v2v-only.csv
 ```
 
 This applies ComFASE's attack models to the braking scenario above. It is not
@@ -73,6 +73,31 @@ Real Starlink orbits instead of the synthetic constellation: `setup.sh` (stage
 python3 run_campaign.py main --policy "LEO regen." --leo-trace leo/leo_trace_real.csv
 #   -> results/main_leo-regen_trace-leo-trace-real.csv
 ```
+
+Visualise one attack. `animate.py` renders a video (no display needed): road
+strips of the platoon under each policy, the path and age of the newest leader
+beacon at every follower, and gap / information-age plots.
+
+```bash
+python3 animate.py   # barrage 8-13 s, "V2V only" vs "LEO regen." -> figures/anim_barrage_8s_5s.mp4
+python3 animate.py --attack deceptive --start 9.4 --dur 2 \
+    --policy "V2V only" --policy "ACC fallback" --policy "LEO regen."
+```
+
+`view.py` runs one simulation live in SUMO's GUI (sumo-gui, camera following
+the platoon, half speed by default; jamming phase and outcome in the terminal).
+With Docker, run `view.sh` on the host from a terminal in your desktop session.
+It passes your X display into the container:
+
+```bash
+./view.sh                                          # barrage 8-13 s, "V2V only"
+./view.sh --policy "LEO regen." --speed 1          # same attack with LEO failover, real time
+./view.sh --attack deceptive --start 9.4 --dur 2 --policy "ACC fallback"
+python3 view.py ...                                # without Docker: same arguments
+```
+
+SUMO shows vehicles only: the jamming and the backup links are not drawn there
+(use `animate.py` for those).
 
 Figures only, if you already have the campaign CSVs in `results/` (they are not
 in git; no simulator needed):

@@ -16,8 +16,8 @@ Campaigns
 Usage
   python3 run_campaign.py smoke
   python3 run_campaign.py main --jobs 2
-  python3 run_campaign.py main --policy "TN only"   # ComFASE baseline only
-                                                   # -> results/main_tn-only.csv
+  python3 run_campaign.py main --policy "V2V only"   # ComFASE baseline only
+                                                   # -> results/main_v2v-only.csv
   python3 run_campaign.py main --policy "LEO regen." --leo-trace real.csv
                                                    # -> results/main_leo-regen_trace-real.csv
 """
@@ -43,7 +43,7 @@ OUT_DIR = os.path.join(HERE, 'results')
 
 # Failover policies compared in the study -> OMNeT++ overrides
 POLICIES = {
-    'TN only':        {'policy': '"tn_only"'},
+    'V2V only':        {'policy': '"v2v_only"'},
     'ACC fallback':   {'policy': '"acc_fallback"'},
     'UAV (in-band)':  {'policy': '"uav"', 'uavInBand': 'true'},
     'UAV':            {'policy': '"uav"'},
@@ -104,7 +104,7 @@ def run_one(job):
 def campaign_jobs(name):
     """Yield (run_id, params) for a campaign."""
     if name == 'smoke':
-        for pol in ('TN only', 'LEO regen.'):
+        for pol in ('V2V only', 'LEO regen.'):
             yield dict(attack='barrage', start=8.0, dur=4.0, policy=pol,
                        ntn=POLICIES[pol], rep=0)
     elif name == 'main':
@@ -141,7 +141,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--keep', action='store_true', help='keep raw OMNeT++ files')
     ap.add_argument('--policy', action='append', choices=list(POLICIES), metavar='NAME',
-                    help='run only this policy (repeatable), e.g. "TN only" for the '
+                    help='run only this policy (repeatable), e.g. "V2V only" for the '
                          'ComFASE baseline; writes results/<campaign>_<policy>.csv. '
                          f'Choices: {", ".join(POLICIES)}')
     ap.add_argument('--leo-trace', metavar='CSV',

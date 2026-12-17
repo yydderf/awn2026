@@ -23,7 +23,7 @@ FIG = os.path.join(ROOT, 'figures')
 os.makedirs(FIG, exist_ok=True)
 
 # Policies in a fixed order; each keeps its color in every figure.
-ORDER = ['TN only', 'ACC fallback', 'UAV (in-band)', 'UAV', 'LEO regen.',
+ORDER = ['V2V only', 'ACC fallback', 'UAV (in-band)', 'UAV', 'LEO regen.',
          'LEO transp.', 'UAV+LEO', 'LEO always-dup']
 PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac',
            '#008a17', '#6a4ce2', '#ec4647']
@@ -119,19 +119,19 @@ def fig_main(df):
 
     # ---- Fig 2: collision probability vs attack start (barrage, 5 s attacks)
     sub = att[(att.attack == 'barrage') & (att.dur == 5.0)]
-    show = ['ACC fallback', 'TN only', 'LEO regen.', 'UAV']
+    show = ['ACC fallback', 'V2V only', 'LEO regen.', 'UAV']
     fig, ax = plt.subplots(figsize=(6.6, 2.7))
     for p in show:
         g = sub[sub.policy == p].groupby('start').outcome.apply(lambda s: (s == 'severe').mean() * 100)
         # UAV and LEO coincide at 0 %: draw UAV dashed on top so both stay visible
-        # ACC fallback is drawn wide underneath so TN only stays visible where they coincide
+        # ACC fallback is drawn wide underneath so V2V only stays visible where they coincide
         style = {'UAV': dict(ls='--', marker='s', ms=3, lw=2),
                  'ACC fallback': dict(ls='-', marker='o', ms=6, lw=4)}.get(p, dict(ls='-', marker='o', ms=3.5, lw=1.8))
         ax.plot(g.index, g.values, color=COLOR[p], label=p, **style)
     ax.axvline(9.0, color=INK2, lw=1, ls=':')
     ax.text(8.95, 75, 'leader starts\nbraking (9 s)', fontsize=7, color=INK2, va='center', ha='right')
     ax.text(6.0, 8, 'UAV and LEO regen. overlap at 0 %', fontsize=7, color=INK2, ha='left', va='bottom')
-    ax.text(6.0, 92, 'TN only and ACC fallback overlap at 100 % until 9.2 s', fontsize=7, color=INK2, ha='left', va='top')
+    ax.text(6.0, 92, 'V2V only and ACC fallback overlap at 100 % until 9.2 s', fontsize=7, color=INK2, ha='left', va='top')
     ax.set_xlabel('Attack start time [s]  (attack lasts 5 s)')
     ax.set_ylabel('Severe outcomes [%]')
     ax.set_ylim(-5, 105)
@@ -140,7 +140,7 @@ def fig_main(df):
 
     # ---- Fig 3: CDF of peak age of the leader's information during the attack
     fig, ax = plt.subplots(figsize=(6.6, 2.7))
-    for p in ['TN only', 'UAV', 'LEO regen.', 'LEO transp.', 'LEO always-dup']:
+    for p in ['V2V only', 'UAV', 'LEO regen.', 'LEO transp.', 'LEO always-dup']:
         v = np.sort(att[(att.policy == p)].peak_aoi_leader.dropna().values)
         ax.step(v, np.arange(1, len(v) + 1) / len(v), where='post', color=COLOR[p], lw=2, label=p)
     ax.set_xscale('log')
