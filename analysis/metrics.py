@@ -6,14 +6,17 @@ Safety (follows the ComFASE result classifier):
     max_decel    : strongest deceleration of any follower [m/s^2]
     min_gap      : smallest radar gap of any follower [m] (before a collision)
     outcome      : 'severe'     collision, or max_decel > 5.0 m/s^2
-                   'benign'     4.2 < max_decel <= 5.0
-                   'negligible' max_decel <= 4.2  (leader brakes at 4 m/s^2)
+                   'benign'     B < max_decel <= 5.0
+                   'negligible' max_decel <= B
+                 B = strongest deceleration of the golden run: 4.2 m/s^2 in the
+                 braking scenario (leader brakes at 4 m/s^2), 1.535 m/s^2 (golden 1.5321, paper: 1.53) in the
+                 sinusoidal scenario (ComFASE paper, Sec. IV-B)
 Network:
     peak_aoi_leader : worst age of the leader's information at any follower
                       during the attack window [s]
     detect_delay    : time from attack start until the first follower
                       switched to the backup path [s] (NaN if never)
-    rx_tn/rx_uav/rx_leo : beacons accepted per path (summed over vehicles)
+    rx_v2v/rx_uav/rx_leo : beacons accepted per path (summed over vehicles)
 """
 import re
 
@@ -49,7 +52,7 @@ def peak_aoi(rx_t, gen_t, t0, t1):
     return max(peaks) if peaks else t1 - t0
 
 
-def run_metrics(vec_path, sca_path, log_path, attack_start, attack_end):
+def run_metrics(vec_path, sca_path, log_path, attack_start, attack_end, benign_above=4.2):
     v = read_vec(vec_path)
     s = read_sca(sca_path)
     log = open(log_path, errors='ignore').read()
@@ -76,7 +79,7 @@ def run_metrics(vec_path, sca_path, log_path, attack_start, attack_end):
     m['min_gap'] = min_gap if np.isfinite(min_gap) else np.nan
     if m['collision'] or max_dec > 5.0:
         m['outcome'] = 'severe'
-    elif max_dec > 4.2:
+    elif max_dec > benign_above:
         m['outcome'] = 'benign'
     else:
         m['outcome'] = 'negligible'

@@ -48,9 +48,10 @@ POLICY_COLOR = dict(zip(
 
 
 # --------------------------------------------------------------------------- simulation
-def simulate(policy, attack, start, dur, rep, tmp):
-    """Run one simulation; return trajectories, collisions and leader rx events."""
-    cmd = rc.omnet_cmd('anim', attack, start, dur, rc.POLICIES[policy], rep)
+def simulate(policy, attack, start, dur, rep, tmp, **scenario):
+    """Run one simulation; return trajectories, collisions and leader rx events.
+    scenario: extra omnet_cmd arguments (scenario, pd, targets)."""
+    cmd = rc.omnet_cmd('anim', attack, start, dur, rc.POLICIES[policy], rep, **scenario)
     cmd = [c for c in cmd if not c.startswith(('--output-vector-file', '--output-scalar-file'))]
     cmd += [f'--output-vector-file={tmp}/run.vec', f'--output-scalar-file={tmp}/run.sca',
             f'--*.manager.command="sumo --precision 6 --output-prefix run_ --fcd-output {tmp}/fcd.xml '

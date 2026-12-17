@@ -64,6 +64,33 @@ ComFASE's own `platooning_comfase` example with an unpatched Plexe
 setup, then compares SUMO's trajectories of all cars at every 10 ms step and
 the outcome classes.
 
+The ComFASE paper's own campaign (Malik et al., DSN 2022, Table II): its
+sinusoidal scenario (leader speed 100 ± 10 km/h at 0.2 Hz, 60 s), a
+propagation-delay attack on the messages sent and received by vehicle 2
+(25 start times × 15 delay values × 30 durations = 11,250 runs, plus 25 DoS
+runs), classified with the paper's thresholds (negligible ≤ 1.53 m/s², the
+golden run's strongest deceleration):
+
+```bash
+python3 run_campaign.py delay --policy "V2V only"   # ~45 min on 16 cores -> results/delay_v2v-only.csv
+python3 analysis/plot_delay.py              # Fig. 5: outcome vs attack duration -> figures/delay_by_duration.png
+python3 analysis/plot_delay.py --by pd      # Fig. 6: vs propagation delay
+python3 analysis/plot_delay.py --by start   # Fig. 7: vs attack start time
+```
+
+Without `--policy` the campaign runs "V2V only", "ACC fallback", "UAV" and
+"LEO regen." (45,104 runs); `plot_delay.py` draws one panel per policy.
+
+Speed and acceleration of the four vehicles over one run (the paper's Fig. 4),
+for any scenario, attack and policies:
+
+```bash
+python3 profiles.py --attack none                 # golden run = Fig. 4
+python3 profiles.py --attack delay --start 19.6 --dur 10 --pd 2 \
+    --policy "V2V only" --policy "LEO regen."     # -> figures/profiles_sinusoidal_delay_19.6s_10s_pd2s.png
+python3 profiles.py --scenario braking --attack barrage --start 8 --dur 5
+```
+
 Real Starlink orbits instead of the synthetic constellation: `setup.sh` (stage
 `tle`) builds `leo/leo_trace_real.csv` from the newest TLE snapshot in
 `leo/tle/` (downloaded from CelesTrak if there is none; `leo/fetch_tle.sh
